@@ -1,0 +1,9 @@
+
+streamlit
+opencv-python
+mediapipe==0.10.21
+numpy<2
+pandas
+faster-whisper
+plotly
+Pillow
