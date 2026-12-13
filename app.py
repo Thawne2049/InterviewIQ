@@ -1,6 +1,7 @@
 
 import streamlit as st
 import plotly.graph_objects as go
+import random
 
 from body_language import analyze_posture
 from answer_evaluator import evaluate_answer
@@ -16,17 +17,46 @@ st.set_page_config(
 
 
 # SESSION STATE
-if "analysis" not in st.session_state:
-    st.session_state.analysis = None
+defaults = {
+    "analysis": None,
+    "transcript": "",
+    "answer_evaluation": None,
+    "evaluation_question": "",
+    "interview_active": False,
+    "interview_completed": False,
+    "interview_role": "",
+    "interview_questions": [],
+    "question_index": 0,
+    "session_results": [],
+    "current_result": None,
+    "session_id": 0
+}
 
-if "transcript" not in st.session_state:
-    st.session_state.transcript = ""
+for key, value in defaults.items():
+    if key not in st.session_state:
+        st.session_state[key] = value
 
-if "answer_evaluation" not in st.session_state:
-    st.session_state.answer_evaluation = None
 
-if "evaluation_question" not in st.session_state:
-    st.session_state.evaluation_question = ""
+# QUESTION BANK
+QUESTION_BANK = {
+    "Software Developer": [
+        "Tell me about yourself.",
+        "Explain the difference between Python and Java.",
+        "What is Object-Oriented Programming?"
+    ],
+
+    "IT Support Executive": [
+        "Tell me about yourself.",
+        "What is a firewall?",
+        "How would you troubleshoot a network connectivity issue?"
+    ],
+
+    "General": [
+        "Tell me about yourself.",
+        "What are your strengths?",
+        "Where do you see yourself in five years?"
+    ]
+}
 
 
 # CUSTOM CSS
@@ -76,15 +106,45 @@ if page == "Dashboard":
 
     st.write("Your personal AI interview preparation platform.")
 
+    completed_answers = st.session_state.session_results
+
+    average_score = (
+        round(sum(r["score"] for r in completed_answers) /
+              len(completed_answers))
+        if completed_answers else 0
+    )
+
     col1, col2, col3 = st.columns(3)
 
-    col1.metric("Interviews Completed", "0")
-    col2.metric("Average Score", "0%")
-    col3.metric("Practice Hours", "0")
+    col1.metric("Answers Completed", len(completed_answers))
+    col2.metric("Average Answer Score", f"{average_score}%")
+    col3.metric(
+        "Questions Remaining",
+        max(
+            0,
+            len(st.session_state.interview_questions)
+            - st.session_state.question_index
+        ) if st.session_state.interview_active else 0
+    )
 
     st.subheader("Your Interview Journey")
 
-    st.info("Start a mock interview to begin analyzing your performance.")
+    if completed_answers:
+        st.success("You have started building your interview performance history!")
+    else:
+        st.info("Start a mock interview to begin analyzing your performance.")
+
+    st.subheader("Features")
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.write("🎤 Speech Analysis")
+        st.write("🤖 AI Answer Evaluation")
+
+    with col2:
+        st.write("📷 Face Detection")
+        st.write("📊 Performance Tracking")
 
 
 # MOCK INTERVIEW
@@ -92,148 +152,241 @@ elif page == "Mock Interview":
 
     st.title("🎤 Mock Interview")
 
-    role = st.selectbox(
-        "Select your interview role",
-        [
-            "Software Developer",
-            "IT Support Executive",
-            "General"
-        ]
-    )
+    # START INTERVIEW
+    if not st.session_state.interview_active and not st.session_state.interview_completed:
 
-    questions = {
-        "Software Developer": [
-            "Tell me about yourself.",
-            "Explain the difference between Python and Java.",
-            "What is Object-Oriented Programming?"
-        ],
-        "IT Support Executive": [
-            "Tell me about yourself.",
-            "What is a firewall?",
-            "How would you troubleshoot a network connectivity issue?"
-        ],
-        "General": [
-            "Tell me about yourself.",
-            "What are your strengths?",
-            "Where do you see yourself in five years?"
-        ]
-    }
+        st.subheader("Configure Your Interview")
 
-    question = st.selectbox(
-        "Choose an interview question",
-        questions[role]
-    )
+        role = st.selectbox(
+            "Select your interview role",
+            list(QUESTION_BANK.keys())
+        )
 
-    st.subheader("Your Question")
-    st.info(question)
+        number_of_questions = st.slider(
+            "Number of questions",
+            min_value=1,
+            max_value=len(QUESTION_BANK[role]),
+            value=len(QUESTION_BANK[role])
+        )
 
-    st.write("Record your answer below:")
+        if st.button("Start Interview", type="primary"):
 
-    audio = st.audio_input("Record your interview answer")
+            st.session_state.interview_role = role
 
-    if audio is not None:
+            st.session_state.interview_questions = random.sample(
+                QUESTION_BANK[role],
+                number_of_questions
+            )
 
-        st.audio(audio)
+            st.session_state.question_index = 0
+            st.session_state.session_results = []
+            st.session_state.current_result = None
+            st.session_state.interview_active = True
+            st.session_state.interview_completed = False
+            st.session_state.session_id += 1
 
-        if st.button("Analyze My Answer", type="primary"):
+            st.session_state.analysis = None
+            st.session_state.transcript = ""
+            st.session_state.answer_evaluation = None
 
-            with st.spinner("Analyzing your answer..."):
-
-                try:
-
-                    transcript, duration = transcribe_audio(
-                        audio.getvalue()
-                    )
-
-                    results = analyze_speech(
-                        transcript,
-                        duration
-                    )
-
-                    evaluation = evaluate_answer(
-                        question,
-                        transcript
-                    )
-
-                    st.session_state.transcript = transcript
-                    st.session_state.analysis = results
-                    st.session_state.answer_evaluation = evaluation
-                    st.session_state.evaluation_question = question
-
-                    st.success("Speech and answer analysis completed!")
-
-                except Exception as error:
-                    st.error(f"Analysis failed: {error}")
+            st.rerun()
 
 
-    # SPEECH ANALYSIS RESULTS
-    if st.session_state.analysis is not None:
+    # ACTIVE INTERVIEW
+    if st.session_state.interview_active:
+
+        questions = st.session_state.interview_questions
+        index = st.session_state.question_index
+
+        total_questions = len(questions)
+
+        st.subheader(st.session_state.interview_role)
+
+        st.progress(
+            (index + 1) / total_questions,
+            text=f"Question {index + 1} of {total_questions}"
+        )
+
+        question = questions[index]
+
+        st.subheader("Your Interview Question")
+        st.info(question)
+
+        if st.session_state.current_result is None:
+
+            audio = st.audio_input(
+                "Record your answer",
+                key=f"audio_{st.session_state.session_id}_{index}"
+            )
+
+            if audio is not None:
+
+                if st.button("Analyze My Answer", type="primary"):
+
+                    with st.spinner("Analyzing your answer..."):
+
+                        try:
+
+                            transcript, duration = transcribe_audio(
+                                audio.getvalue()
+                            )
+
+                            speech = analyze_speech(
+                                transcript,
+                                duration
+                            )
+
+                            evaluation = evaluate_answer(
+                                question,
+                                transcript
+                            )
+
+                            result = {
+                                "question": question,
+                                "transcript": transcript,
+                                "score": evaluation["score"],
+                                "coverage": evaluation["coverage"],
+                                "word_count": speech["word_count"],
+                                "filler_count": speech["filler_count"],
+                                "speaking_speed": speech["speaking_speed"],
+                                "speech_feedback": speech["feedback"],
+                                "evaluation_feedback": evaluation["feedback"],
+                                "matched_keywords": evaluation["matched_keywords"],
+                                "missing_keywords": evaluation["missing_keywords"]
+                            }
+
+                            st.session_state.current_result = result
+                            st.session_state.analysis = speech
+                            st.session_state.transcript = transcript
+                            st.session_state.answer_evaluation = evaluation
+                            st.session_state.evaluation_question = question
+
+                            st.rerun()
+
+                        except Exception as error:
+                            st.error(f"Analysis failed: {error}")
+
+
+        # CURRENT ANSWER RESULTS
+        else:
+
+            result = st.session_state.current_result
+
+            st.success("Answer analyzed successfully!")
+
+            st.subheader("Speech Analysis")
+
+            col1, col2, col3 = st.columns(3)
+
+            col1.metric("Words", result["word_count"])
+            col2.metric("Filler Words", result["filler_count"])
+            col3.metric("Speaking Speed", f'{result["speaking_speed"]} WPM')
+
+            st.write("**Your Transcript:**")
+            st.write(result["transcript"])
+
+            st.subheader("AI Answer Evaluation")
+
+            col1, col2 = st.columns(2)
+
+            col1.metric("Answer Score", f'{result["score"]}/100')
+            col2.metric("Concept Coverage", f'{result["coverage"]}%')
+
+            st.write("**Identified Concepts**")
+
+            for concept in result["matched_keywords"]:
+                st.success(concept.title())
+
+            st.write("**Areas to Improve**")
+
+            for concept in result["missing_keywords"]:
+                st.warning(concept.title())
+
+            st.info(result["evaluation_feedback"])
+            st.caption(result["speech_feedback"])
+
+            if st.button("Next Question", type="primary"):
+
+                st.session_state.session_results.append(result)
+
+                st.session_state.current_result = None
+                st.session_state.question_index += 1
+
+                if st.session_state.question_index >= total_questions:
+                    st.session_state.interview_active = False
+                    st.session_state.interview_completed = True
+
+                st.rerun()
+
+        if st.button("End Interview"):
+
+            if st.session_state.current_result is not None:
+                st.session_state.session_results.append(
+                    st.session_state.current_result
+                )
+
+            st.session_state.current_result = None
+            st.session_state.interview_active = False
+            st.session_state.interview_completed = True
+
+            st.rerun()
+
+
+    # COMPLETED INTERVIEW
+    if st.session_state.interview_completed:
 
         st.divider()
-        st.subheader("🗣️ Your Speech Analysis")
+        st.subheader("🏆 Interview Completed!")
 
-        st.write(st.session_state.transcript)
+        results = st.session_state.session_results
 
-        results = st.session_state.analysis
+        if results:
 
-        col1, col2, col3 = st.columns(3)
+            average_score = round(
+                sum(r["score"] for r in results) / len(results)
+            )
 
-        col1.metric("Total Words", results["word_count"])
-        col2.metric("Filler Words", results["filler_count"])
+            average_speed = round(
+                sum(r["speaking_speed"] for r in results) / len(results)
+            )
 
-        col3.metric(
-            "Speaking Speed",
-            f'{results["speaking_speed"]} WPM'
-        )
+            col1, col2, col3 = st.columns(3)
 
-        st.info(results["feedback"])
+            col1.metric("Questions Answered", len(results))
+            col2.metric("Average Score", f"{average_score}/100")
+            col3.metric("Average Speaking Speed", f"{average_speed} WPM")
 
+            st.subheader("Your Answer Results")
 
-    # ANSWER QUALITY EVALUATION
-    if (
-        st.session_state.answer_evaluation is not None
-        and st.session_state.evaluation_question == question
-    ):
+            for i, result in enumerate(results):
 
-        evaluation = st.session_state.answer_evaluation
+                with st.expander(
+                    f"Question {i + 1}: {result['question']}"
+                ):
 
-        st.divider()
-        st.subheader("🤖 AI Answer Evaluation")
+                    st.write("**Your Answer:**")
+                    st.write(result["transcript"])
 
-        col1, col2 = st.columns(2)
+                    st.metric(
+                        "Answer Score",
+                        f"{result['score']}/100"
+                    )
 
-        col1.metric(
-            "Answer Quality Score",
-            f'{evaluation["score"]}/100'
-        )
-
-        col2.metric(
-            "Concept Coverage",
-            f'{evaluation["coverage"]}%'
-        )
-
-        st.subheader("Concepts Identified")
-
-        if evaluation["matched_keywords"]:
-
-            for concept in evaluation["matched_keywords"]:
-                st.success(f"✓ {concept.title()}")
+                    st.write(result["evaluation_feedback"])
 
         else:
-            st.warning("No expected concepts identified.")
+            st.warning("No answers were recorded in this interview.")
 
-        st.subheader("Areas to Improve")
+        if st.button("Start New Interview", type="primary"):
 
-        if evaluation["missing_keywords"]:
+            st.session_state.interview_completed = False
+            st.session_state.interview_active = False
+            st.session_state.interview_questions = []
+            st.session_state.session_results = []
+            st.session_state.question_index = 0
+            st.session_state.current_result = None
 
-            for concept in evaluation["missing_keywords"]:
-                st.warning(f"• {concept.title()}")
-
-        else:
-            st.success("All expected concepts were identified!")
-
-        st.subheader("AI Feedback")
-        st.info(evaluation["feedback"])
+            st.rerun()
 
 
 # SPEECH ANALYSIS
@@ -241,69 +394,29 @@ elif page == "Speech Analysis":
 
     st.title("🗣️ Speech Analysis")
 
-    st.write(
-        "Record your answer in the Mock Interview section "
-        "to see its analysis."
-    )
-
     if st.session_state.analysis is not None:
 
         results = st.session_state.analysis
-
-        st.subheader("Latest Results")
 
         col1, col2, col3 = st.columns(3)
 
         col1.metric("Words", results["word_count"])
         col2.metric("Fillers", results["filler_count"])
-        col3.metric("WPM", results["speaking_speed"])
+        col3.metric("Speaking Speed", f'{results["speaking_speed"]} WPM')
 
-        st.write("**Transcript:**")
+        st.subheader("Transcript")
         st.write(st.session_state.transcript)
 
-        st.write("**Speech Feedback:**")
         st.info(results["feedback"])
 
-        if st.session_state.answer_evaluation is not None:
-
-            evaluation = st.session_state.answer_evaluation
-
-            st.divider()
-            st.subheader("🤖 Answer Evaluation")
-
-            col1, col2 = st.columns(2)
-
-            col1.metric(
-                "Answer Quality Score",
-                f'{evaluation["score"]}/100'
-            )
-
-            col2.metric(
-                "Concept Coverage",
-                f'{evaluation["coverage"]}%'
-            )
-
-            st.write("**Identified Concepts:**")
-
-            for concept in evaluation["matched_keywords"]:
-                st.success(concept.title())
-
-            st.write("**Areas to Improve:**")
-
-            for concept in evaluation["missing_keywords"]:
-                st.warning(concept.title())
-
-            st.write("**Evaluation Feedback:**")
-            st.info(evaluation["feedback"])
-
     else:
-        st.info("No speech analysis available yet.")
+        st.info("Complete an interview answer to see speech analysis.")
 
 
-# BODY LANGUAGE
+# FACE DETECTION
 elif page == "Body Language":
 
-    st.title("Face Detection")
+    st.title("📷 Face Detection")
 
     st.write("Capture an image to detect your face.")
 
@@ -321,17 +434,13 @@ elif page == "Body Language":
                         camera_image.getvalue()
                     )
 
-                    st.success("Face analysis completed!")
-
-                    st.subheader("Face Detection Result")
+                    st.success("Face detection completed!")
 
                     st.image(
                         annotated_image,
-                        caption="Detected Face",
+                        caption="Face Detection Result",
                         use_container_width=True
                     )
-
-                    st.subheader("Detection Feedback")
 
                     for message in feedback:
                         st.info(message)
@@ -345,6 +454,35 @@ elif page == "Performance Report":
 
     st.title("📊 Performance Report")
 
-    st.info(
-        "Detailed interview reports will be implemented later."
-    )
+    results = st.session_state.session_results
+
+    if results:
+
+        scores = [r["score"] for r in results]
+
+        average_score = round(sum(scores) / len(scores))
+
+        st.metric("Average Answer Score", f"{average_score}/100")
+
+        fig = go.Figure()
+
+        fig.add_trace(
+            go.Bar(
+                x=[f"Question {i + 1}" for i in range(len(scores))],
+                y=scores,
+                name="Answer Score"
+            )
+        )
+
+        fig.update_layout(
+            title="Interview Answer Performance",
+            yaxis_title="Score",
+            yaxis_range=[0, 100],
+            template="plotly_dark"
+        )
+
+        st.plotly_chart(fig, use_container_width=True)
+
+    else:
+
+        st.info("Complete an interview to generate your performance report.")
