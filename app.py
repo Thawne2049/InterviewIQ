@@ -1,9 +1,11 @@
 
 import streamlit as st
 import plotly.graph_objects as go
-from body_language import analyze_posture
 
+from body_language import analyze_posture
+from answer_evaluator import evaluate_answer
 from speech_analyzer import transcribe_audio, analyze_speech
+
 
 # PAGE CONFIGURATION
 st.set_page_config(
@@ -12,12 +14,20 @@ st.set_page_config(
     layout="wide"
 )
 
+
 # SESSION STATE
 if "analysis" not in st.session_state:
     st.session_state.analysis = None
 
 if "transcript" not in st.session_state:
     st.session_state.transcript = ""
+
+if "answer_evaluation" not in st.session_state:
+    st.session_state.answer_evaluation = None
+
+if "evaluation_question" not in st.session_state:
+    st.session_state.evaluation_question = ""
+
 
 # CUSTOM CSS
 st.markdown("""
@@ -37,6 +47,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
+
 # SIDEBAR
 with st.sidebar:
     st.title("🎯 InterviewIQ")
@@ -53,6 +64,7 @@ with st.sidebar:
             "Performance Report"
         ]
     )
+
 
 # DASHBOARD
 if page == "Dashboard":
@@ -73,6 +85,7 @@ if page == "Dashboard":
     st.subheader("Your Interview Journey")
 
     st.info("Start a mock interview to begin analyzing your performance.")
+
 
 # MOCK INTERVIEW
 elif page == "Mock Interview":
@@ -119,13 +132,15 @@ elif page == "Mock Interview":
     audio = st.audio_input("Record your interview answer")
 
     if audio is not None:
+
         st.audio(audio)
 
         if st.button("Analyze My Answer", type="primary"):
 
-            with st.spinner("AI is analyzing your speech..."):
+            with st.spinner("Analyzing your answer..."):
 
                 try:
+
                     transcript, duration = transcribe_audio(
                         audio.getvalue()
                     )
@@ -135,17 +150,27 @@ elif page == "Mock Interview":
                         duration
                     )
 
+                    evaluation = evaluate_answer(
+                        question,
+                        transcript
+                    )
+
                     st.session_state.transcript = transcript
                     st.session_state.analysis = results
+                    st.session_state.answer_evaluation = evaluation
+                    st.session_state.evaluation_question = question
 
-                    st.success("Speech analysis completed!")
+                    st.success("Speech and answer analysis completed!")
 
                 except Exception as error:
                     st.error(f"Analysis failed: {error}")
 
+
+    # SPEECH ANALYSIS RESULTS
     if st.session_state.analysis is not None:
+
         st.divider()
-        st.subheader("Your Speech Analysis")
+        st.subheader("🗣️ Your Speech Analysis")
 
         st.write(st.session_state.transcript)
 
@@ -155,6 +180,7 @@ elif page == "Mock Interview":
 
         col1.metric("Total Words", results["word_count"])
         col2.metric("Filler Words", results["filler_count"])
+
         col3.metric(
             "Speaking Speed",
             f'{results["speaking_speed"]} WPM'
@@ -162,11 +188,63 @@ elif page == "Mock Interview":
 
         st.info(results["feedback"])
 
+
+    # ANSWER QUALITY EVALUATION
+    if (
+        st.session_state.answer_evaluation is not None
+        and st.session_state.evaluation_question == question
+    ):
+
+        evaluation = st.session_state.answer_evaluation
+
+        st.divider()
+        st.subheader("🤖 AI Answer Evaluation")
+
+        col1, col2 = st.columns(2)
+
+        col1.metric(
+            "Answer Quality Score",
+            f'{evaluation["score"]}/100'
+        )
+
+        col2.metric(
+            "Concept Coverage",
+            f'{evaluation["coverage"]}%'
+        )
+
+        st.subheader("Concepts Identified")
+
+        if evaluation["matched_keywords"]:
+
+            for concept in evaluation["matched_keywords"]:
+                st.success(f"✓ {concept.title()}")
+
+        else:
+            st.warning("No expected concepts identified.")
+
+        st.subheader("Areas to Improve")
+
+        if evaluation["missing_keywords"]:
+
+            for concept in evaluation["missing_keywords"]:
+                st.warning(f"• {concept.title()}")
+
+        else:
+            st.success("All expected concepts were identified!")
+
+        st.subheader("AI Feedback")
+        st.info(evaluation["feedback"])
+
+
 # SPEECH ANALYSIS
 elif page == "Speech Analysis":
 
     st.title("🗣️ Speech Analysis")
-    st.write("Record your answer in the Mock Interview section to see its analysis.")
+
+    st.write(
+        "Record your answer in the Mock Interview section "
+        "to see its analysis."
+    )
 
     if st.session_state.analysis is not None:
 
@@ -183,14 +261,46 @@ elif page == "Speech Analysis":
         st.write("**Transcript:**")
         st.write(st.session_state.transcript)
 
-        st.write("**Feedback:**")
+        st.write("**Speech Feedback:**")
         st.info(results["feedback"])
+
+        if st.session_state.answer_evaluation is not None:
+
+            evaluation = st.session_state.answer_evaluation
+
+            st.divider()
+            st.subheader("🤖 Answer Evaluation")
+
+            col1, col2 = st.columns(2)
+
+            col1.metric(
+                "Answer Quality Score",
+                f'{evaluation["score"]}/100'
+            )
+
+            col2.metric(
+                "Concept Coverage",
+                f'{evaluation["coverage"]}%'
+            )
+
+            st.write("**Identified Concepts:**")
+
+            for concept in evaluation["matched_keywords"]:
+                st.success(concept.title())
+
+            st.write("**Areas to Improve:**")
+
+            for concept in evaluation["missing_keywords"]:
+                st.warning(concept.title())
+
+            st.write("**Evaluation Feedback:**")
+            st.info(evaluation["feedback"])
 
     else:
         st.info("No speech analysis available yet.")
 
-# BODY LANGUAGE
 
+# BODY LANGUAGE
 elif page == "Body Language":
 
     st.title("Face Detection")
@@ -201,36 +311,40 @@ elif page == "Body Language":
 
     if camera_image is not None:
 
-        if st.button("Analyze My Posture", type="primary"):
+        if st.button("Analyze My Face", type="primary"):
 
-            with st.spinner("Detecting body landmarks..."):
+            with st.spinner("Detecting your face..."):
 
                 try:
+
                     annotated_image, feedback = analyze_posture(
                         camera_image.getvalue()
                     )
 
-                    st.success("Posture analysis completed!")
+                    st.success("Face analysis completed!")
 
-                    st.subheader("Detected Body Landmarks")
+                    st.subheader("Face Detection Result")
 
                     st.image(
                         annotated_image,
-                        caption="MediaPipe Pose Detection",
+                        caption="Detected Face",
                         use_container_width=True
                     )
 
-                    st.subheader("Posture Feedback")
+                    st.subheader("Detection Feedback")
 
                     for message in feedback:
                         st.info(message)
 
                 except Exception as error:
-                    st.error(f"Posture analysis failed: {error}")
+                    st.error(f"Face detection failed: {error}")
 
 
 # PERFORMANCE REPORT
 elif page == "Performance Report":
 
     st.title("📊 Performance Report")
-    st.info("Detailed interview reports will be implemented later.")
+
+    st.info(
+        "Detailed interview reports will be implemented later."
+    )
