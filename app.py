@@ -1,71 +1,60 @@
 
 import streamlit as st
 import plotly.graph_objects as go
+from body_language import analyze_posture
 
-# ---------------- PAGE CONFIGURATION ----------------
+from speech_analyzer import transcribe_audio, analyze_speech
 
+# PAGE CONFIGURATION
 st.set_page_config(
-    page_title="InterviewIQ | AI Mock Interviewer",
+    page_title="InterviewIQ",
     page_icon="🎯",
-    layout="wide",
-    initial_sidebar_state="expanded"
+    layout="wide"
 )
 
-# ---------------- CUSTOM STYLING ----------------
+# SESSION STATE
+if "analysis" not in st.session_state:
+    st.session_state.analysis = None
 
+if "transcript" not in st.session_state:
+    st.session_state.transcript = ""
+
+# CUSTOM CSS
 st.markdown("""
 <style>
 .stApp {
     background-color: #0E1117;
     color: #F8FAFC;
 }
-
 [data-testid="stSidebar"] {
     background-color: #161B22;
 }
-
 .main-title {
     font-size: 38px;
     font-weight: 800;
     color: #A78BFA;
 }
-
-.subtitle {
-    color: #94A3B8;
-    font-size: 16px;
-}
-
-.metric-card {
-    background: #161B22;
-    padding: 22px;
-    border-radius: 12px;
-    border: 1px solid #30363D;
-}
-
 </style>
 """, unsafe_allow_html=True)
 
-# ---------------- SIDEBAR ----------------
-
+# SIDEBAR
 with st.sidebar:
     st.title("🎯 InterviewIQ")
     st.caption("AI-Powered Interview Coach")
-
     st.divider()
 
     page = st.radio(
         "Navigation",
-        ["Dashboard", "Mock Interview", "Speech Analysis",
-         "Body Language", "Performance Report"]
+        [
+            "Dashboard",
+            "Mock Interview",
+            "Speech Analysis",
+            "Body Language",
+            "Performance Report"
+        ]
     )
 
-    st.divider()
-
-    st.caption("Version 1.0.0")
-    st.caption("Built with Python & AI")
-
-# ---------------- DASHBOARD ----------------
-
+# DASHBOARD
 if page == "Dashboard":
 
     st.markdown(
@@ -73,78 +62,175 @@ if page == "Dashboard":
         unsafe_allow_html=True
     )
 
-    st.markdown(
-        '<div class="subtitle">Your personal AI-powered interview preparation platform.</div>',
-        unsafe_allow_html=True
-    )
-
-    st.write("")
+    st.write("Your personal AI interview preparation platform.")
 
     col1, col2, col3 = st.columns(3)
 
-    with col1:
-        st.metric("Interviews Completed", "0")
+    col1.metric("Interviews Completed", "0")
+    col2.metric("Average Score", "0%")
+    col3.metric("Practice Hours", "0")
 
-    with col2:
-        st.metric("Average Score", "0%")
+    st.subheader("Your Interview Journey")
 
-    with col3:
-        st.metric("Practice Hours", "0")
+    st.info("Start a mock interview to begin analyzing your performance.")
 
-    st.write("")
-    st.subheader("Getting Started")
+# MOCK INTERVIEW
+elif page == "Mock Interview":
 
-    col1, col2 = st.columns(2)
+    st.title("🎤 Mock Interview")
 
-    with col1:
-        st.info(
-            "🎤 **Speech Analysis**\n\n"
-            "Analyze your speaking speed, filler words and answers."
-        )
-
-    with col2:
-        st.info(
-            "🧍 **Body Language Analysis**\n\n"
-            "Evaluate observable posture and body alignment."
-        )
-
-    st.write("")
-    st.subheader("Interview Performance")
-
-    chart = go.Figure(
-        data=[
-            go.Bar(
-                x=["Speech", "Posture", "Answer Quality"],
-                y=[0, 0, 0]
-            )
+    role = st.selectbox(
+        "Select your interview role",
+        [
+            "Software Developer",
+            "IT Support Executive",
+            "General"
         ]
     )
 
-    chart.update_layout(
-        template="plotly_dark",
-        paper_bgcolor="#0E1117",
-        plot_bgcolor="#161B22",
-        font_color="#FFFFFF",
-        yaxis_range=[0, 100],
-        height=350
+    questions = {
+        "Software Developer": [
+            "Tell me about yourself.",
+            "Explain the difference between Python and Java.",
+            "What is Object-Oriented Programming?"
+        ],
+        "IT Support Executive": [
+            "Tell me about yourself.",
+            "What is a firewall?",
+            "How would you troubleshoot a network connectivity issue?"
+        ],
+        "General": [
+            "Tell me about yourself.",
+            "What are your strengths?",
+            "Where do you see yourself in five years?"
+        ]
+    }
+
+    question = st.selectbox(
+        "Choose an interview question",
+        questions[role]
     )
 
-    st.plotly_chart(chart, use_container_width=True)
+    st.subheader("Your Question")
+    st.info(question)
 
-# ---------------- OTHER PAGES ----------------
+    st.write("Record your answer below:")
 
-elif page == "Mock Interview":
-    st.title("🎤 Mock Interview")
-    st.write("Your interview workspace will be developed here.")
+    audio = st.audio_input("Record your interview answer")
 
+    if audio is not None:
+        st.audio(audio)
+
+        if st.button("Analyze My Answer", type="primary"):
+
+            with st.spinner("AI is analyzing your speech..."):
+
+                try:
+                    transcript, duration = transcribe_audio(
+                        audio.getvalue()
+                    )
+
+                    results = analyze_speech(
+                        transcript,
+                        duration
+                    )
+
+                    st.session_state.transcript = transcript
+                    st.session_state.analysis = results
+
+                    st.success("Speech analysis completed!")
+
+                except Exception as error:
+                    st.error(f"Analysis failed: {error}")
+
+    if st.session_state.analysis is not None:
+        st.divider()
+        st.subheader("Your Speech Analysis")
+
+        st.write(st.session_state.transcript)
+
+        results = st.session_state.analysis
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric("Total Words", results["word_count"])
+        col2.metric("Filler Words", results["filler_count"])
+        col3.metric(
+            "Speaking Speed",
+            f'{results["speaking_speed"]} WPM'
+        )
+
+        st.info(results["feedback"])
+
+# SPEECH ANALYSIS
 elif page == "Speech Analysis":
+
     st.title("🗣️ Speech Analysis")
-    st.write("Speech recognition and speaking metrics will appear here.")
+    st.write("Record your answer in the Mock Interview section to see its analysis.")
+
+    if st.session_state.analysis is not None:
+
+        results = st.session_state.analysis
+
+        st.subheader("Latest Results")
+
+        col1, col2, col3 = st.columns(3)
+
+        col1.metric("Words", results["word_count"])
+        col2.metric("Fillers", results["filler_count"])
+        col3.metric("WPM", results["speaking_speed"])
+
+        st.write("**Transcript:**")
+        st.write(st.session_state.transcript)
+
+        st.write("**Feedback:**")
+        st.info(results["feedback"])
+
+    else:
+        st.info("No speech analysis available yet.")
+
+# BODY LANGUAGE
 
 elif page == "Body Language":
-    st.title("🧍 Body Language Analysis")
-    st.write("Camera-based posture analysis will appear here.")
 
+    st.title("Face Detection")
+
+    st.write("Capture an image to detect your face.")
+
+    camera_image = st.camera_input("Capture your face")
+
+    if camera_image is not None:
+
+        if st.button("Analyze My Posture", type="primary"):
+
+            with st.spinner("Detecting body landmarks..."):
+
+                try:
+                    annotated_image, feedback = analyze_posture(
+                        camera_image.getvalue()
+                    )
+
+                    st.success("Posture analysis completed!")
+
+                    st.subheader("Detected Body Landmarks")
+
+                    st.image(
+                        annotated_image,
+                        caption="MediaPipe Pose Detection",
+                        use_container_width=True
+                    )
+
+                    st.subheader("Posture Feedback")
+
+                    for message in feedback:
+                        st.info(message)
+
+                except Exception as error:
+                    st.error(f"Posture analysis failed: {error}")
+
+
+# PERFORMANCE REPORT
 elif page == "Performance Report":
+
     st.title("📊 Performance Report")
-    st.write("Your interview reports will appear here.")
+    st.info("Detailed interview reports will be implemented later.")
