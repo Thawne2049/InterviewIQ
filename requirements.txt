@@ -7,3 +7,4 @@ pandas
 faster-whisper
 plotly
 Pillow
+reportlab

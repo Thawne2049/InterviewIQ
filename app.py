@@ -6,7 +6,7 @@ import random
 from body_language import analyze_posture
 from answer_evaluator import evaluate_answer
 from speech_analyzer import transcribe_audio, analyze_speech
-
+from report_generator import generate_report
 
 # PAGE CONFIGURATION
 st.set_page_config(
@@ -449,6 +449,7 @@ elif page == "Body Language":
                     st.error(f"Face detection failed: {error}")
 
 
+
 # PERFORMANCE REPORT
 elif page == "Performance Report":
 
@@ -459,7 +460,6 @@ elif page == "Performance Report":
     if results:
 
         scores = [r["score"] for r in results]
-
         average_score = round(sum(scores) / len(scores))
 
         st.metric("Average Answer Score", f"{average_score}/100")
@@ -483,6 +483,22 @@ elif page == "Performance Report":
 
         st.plotly_chart(fig, use_container_width=True)
 
-    else:
+        # PDF REPORT DOWNLOAD
+        st.divider()
+        st.subheader("Download Your Interview Report")
 
+        pdf_data = generate_report(
+            results,
+            st.session_state.interview_role
+        )
+
+        st.download_button(
+            label="📄 Download PDF Report",
+            data=pdf_data,
+            file_name="InterviewIQ_Performance_Report.pdf",
+            mime="application/pdf",
+            type="primary"
+        )
+
+    else:
         st.info("Complete an interview to generate your performance report.")
